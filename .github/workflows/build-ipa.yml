@@ -1,0 +1,52 @@
+name: Build Unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+          fetch-depth: 1
+
+      - name: Install xcodegen, SwiftGen, Sourcery
+        run: |
+          brew install xcodegen swiftgen sourcery
+
+      - name: Generate Swift code (SwiftGen + Sourcery)
+        run: |
+          swiftgen config run --config Tools/SwiftGen/swiftgen-config.yml || true
+          sourcery --config Tools/Sourcery/AutoMockableConfig.yml || true
+
+      - name: Generate Xcode project
+        run: xcodegen
+
+      - name: Build unsigned archive
+        run: |
+          xcodebuild -scheme ElementX -configuration Release -sdk iphoneos \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            DEVELOPMENT_TEAM="" \
+            -archivePath ElementX.xcarchive \
+            archive
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -r ElementX.xcarchive/Products/Applications/ElementX.app Payload/
+          zip -r ElementX.ipa Payload
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ElementX-Unsigned-IPA
+          path: ElementX.ipa
+          retention-days: 1
