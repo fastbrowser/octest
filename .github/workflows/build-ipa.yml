@@ -5,32 +5,45 @@ on:
   push:
     branches: [main]
 
+permissions: {}
+
 jobs:
   build:
-    runs-on: macos-latest
+    name: Build unsigned IPA
+    runs-on: xcode-27
     timeout-minutes: 120
+    concurrency:
+      group: ${{ format('build-ipa-{0}', github.ref) }}
+      cancel-in-progress: true
+
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: nschloe/action-cached-lfs-checkout@385a8ecc719e50b8c71af6ab01a624b486b7c3bc # v1.2.5
         with:
-          submodules: false
-          fetch-depth: 1
+          persist-credentials: false
 
-      - name: Install xcodegen, SwiftGen, Sourcery
+      - name: Configure Xcode 27
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
+
+      - name: Install build tools
         run: |
-          brew install xcodegen swiftgen sourcery
+          unset HOMEBREW_NO_INSTALL_FROM_API
+          export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+          brew update
+          brew install xcodegen swiftgen sourcery git-lfs
 
       - name: Generate Swift code (SwiftGen + Sourcery)
         run: |
-          swiftgen config run --config Tools/SwiftGen/swiftgen-config.yml || true
-          sourcery --config Tools/Sourcery/AutoMockableConfig.yml || true
+          swiftgen config run --config Tools/SwiftGen/swiftgen-config.yml
+          sourcery --config Tools/Sourcery/AutoMockableConfig.yml
 
       - name: Generate Xcode project
         run: xcodegen
 
       - name: Build unsigned archive
         run: |
-          xcodebuild -scheme ElementX -configuration Release -sdk iphoneos \
+          set -o pipefail
+          xcodebuild -scheme ElementX -project ElementX.xcodeproj -configuration Release -sdk iphoneos \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
