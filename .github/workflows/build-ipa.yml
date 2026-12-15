@@ -5,13 +5,13 @@ on:
   push:
     branches: [main]
 
-permissions: {}
-
 jobs:
   build:
     name: Build unsigned IPA
     runs-on: xcode-27
     timeout-minutes: 120
+    permissions:
+      contents: write
     concurrency:
       group: ${{ format('build-ipa-{0}', github.ref) }}
       cancel-in-progress: true
@@ -63,3 +63,16 @@ jobs:
           name: ElementX-Unsigned-IPA
           path: ElementX.ipa
           retention-days: 1
+
+      - name: Publish GitHub release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="unsigned-ipa-${GITHUB_RUN_ID}"
+          gh release create "$tag" ElementX.ipa \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Unsigned ElementX IPA #${GITHUB_RUN_NUMBER}" \
+            --notes "Unsigned IPA built from ${GITHUB_SHA}. This build is not code-signed and is intended for sideloading workflows." \
+            --prerelease
